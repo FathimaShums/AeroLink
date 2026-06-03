@@ -1,0 +1,194 @@
+version: '3.8'
+
+services:
+  localstack:
+    container_name: aerolink-localstack
+    image: localstack/localstack:3.0
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=dynamodb,sns,sqs,ses
+      - AWS_DEFAULT_REGION=us-east-1
+    volumes:
+      - ./init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh
+      - "/var/run/docker.sock:/var/run/docker.sock"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  auth-service:
+    container_name: aerolink-auth
+    build:
+      context: ../auth-service
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - NODE_ENV=development
+      - JWT_SECRET=aerolink-super-secret-key-2026
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=mock
+      - AWS_SECRET_ACCESS_KEY=mock
+      - AWS_ENDPOINT=http://localstack:4566
+    depends_on:
+      localstack:
+        condition: service_healthy
+    restart: unless-stopped
+
+  flight-service:
+    container_name: aerolink-flight
+    build:
+      context: ../flight-service
+      dockerfile: Dockerfile
+    ports:
+      - "3002:3002"
+    environment:
+      - PORT=3002
+      - NODE_ENV=development
+      - JWT_SECRET=aerolink-super-secret-key-2026
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=mock
+      - AWS_SECRET_ACCESS_KEY=mock
+      - AWS_ENDPOINT=http://localstack:4566
+    depends_on:
+      localstack:
+        condition: service_healthy
+    restart: unless-stopped
+
+  booking-service:
+    container_name: aerolink-booking
+    build:
+      context: ../booking-service
+      dockerfile: Dockerfile
+    ports:
+      - "3003:3003"
+    environment:
+      - PORT=3003
+      - NODE_ENV=development
+      - JWT_SECRET=aerolink-super-secret-key-2026
+      - FLIGHT_SERVICE_URL=http://flight-service:3002
+      - PAYMENT_SERVICE_URL=http://payment-service:3004
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=mock
+      - AWS_SECRET_ACCESS_KEY=mock
+      - AWS_ENDPOINT=http://localstack:4566
+      - SNS_TOPIC_ARN=arn:aws:sns:us-east-1:000000000000:booking-confirmed
+    depends_on:
+      localstack:
+        condition: service_healthy
+      flight-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+    restart: unless-stopped
+
+  payment-service:
+    container_name: aerolink-payment
+    build:
+      context: ../payment-service
+      dockerfile: Dockerfile
+    ports:
+      - "3004:3004"
+    environment:
+      - PORT=3004
+      - NODE_ENV=development
+      - JWT_SECRET=aerolink-super-secret-key-2026
+      - PAYMENT_ENCRYPTION_KEY=aerolink-32bytes-encryption-key-!!
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=mock
+      - AWS_SECRET_ACCESS_KEY=mock
+      - AWS_ENDPOINT=http://localstack:4566
+    depends_on:
+      localstack:
+        condition: service_healthy
+    restart: unless-stopped
+
+  checkin-service:
+    container_name: aerolink-checkin
+    build:
+      context: ../checkin-service
+      dockerfile: Dockerfile
+    ports:
+      - "3005:3005"
+    environment:
+      - PORT=3005
+      - NODE_ENV=development
+      - JWT_SECRET=aerolink-super-secret-key-2026
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=mock
+      - AWS_SECRET_ACCESS_KEY=mock
+      - AWS_ENDPOINT=http://localstack:4566
+      - SQS_QUEUE_URL=http://localstack:4566/000000000000/checkin-queue
+    depends_on:
+      localstack:
+        condition: service_healthy
+    restart: unless-stopped
+
+  baggage-service:
+    container_name: aerolink-baggage
+    build:
+      context: ../baggage-service
+      dockerfile: Dockerfile
+    ports:
+      - "3006:3006"
+    environment:
+      - PORT=3006
+      - NODE_ENV=development
+      - JWT_SECRET=aerolink-super-secret-key-2026
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=mock
+      - AWS_SECRET_ACCESS_KEY=mock
+      - AWS_ENDPOINT=http://localstack:4566
+      - SQS_QUEUE_URL=http://localstack:4566/000000000000/baggage-queue
+    depends_on:
+      localstack:
+        condition: service_healthy
+    restart: unless-stopped
+
+  notification-service:
+    container_name: aerolink-notification
+    build:
+      context: ../notification-service
+      dockerfile: Dockerfile
+    ports:
+      - "3007:3007"
+    environment:
+      - PORT=3007
+      - NODE_ENV=development
+      - AWS_REGION=us-east-1
+      - AWS_ACCESS_KEY_ID=mock
+      - AWS_SECRET_ACCESS_KEY=mock
+      - AWS_ENDPOINT=http://localstack:4566
+      - SQS_QUEUE_URL=http://localstack:4566/000000000000/notification-queue
+    depends_on:
+      localstack:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    container_name: aerolink-frontend
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    depends_on:
+      localstack:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+      flight-service:
+        condition: service_started
+      booking-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+      checkin-service:
+        condition: service_started
+      baggage-service:
+        condition: service_started
+    restart: unless-stopped
