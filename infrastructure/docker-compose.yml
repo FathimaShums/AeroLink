@@ -192,3 +192,29 @@ services:
       baggage-service:
         condition: service_started
     restart: unless-stopped
+  api-gateway:
+    image: nginx:alpine
+    container_name: aerolink-api-gateway
+    ports:
+      - "8000:80"
+    volumes:
+      # This points to the nginx.conf right next to this compose file
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      localstack:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+      flight-service:
+        condition: service_started
+      booking-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+      checkin-service:
+        condition: service_started
+      baggage-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+    restart: unless-stopped
